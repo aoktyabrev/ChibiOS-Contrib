@@ -208,10 +208,10 @@ static void sn32_usb_write_fifo(usbep_t ep, const uint8_t *buf, size_t sz, bool 
 static void usb_lld_serve_interrupt(USBDriver *usbp) {
     uint32_t iwIntFlag;
 
-    /* Get Interrupt Status and clear immediately. */
+    /* Own only the events in this snapshot, before callbacks can rearm. */
     iwIntFlag = SN32_USB->INSTS;
-    /* Keep only PRESETUP & ERR_SETUP flags. */
-    SN32_USB->INSTSC = ~(mskEP0_PRESETUP | mskERR_SETUP);
+    /* PRESETUP and ERR_SETUP retain their deferred control handling. */
+    SN32_USB->INSTSC = iwIntFlag & ~(mskEP0_PRESETUP | mskERR_SETUP);
 
     if (iwIntFlag == 0) {
         //@20160902 add for EMC protection
@@ -226,24 +226,24 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
         if (iwIntFlag & mskBUS_RESET) {
             /* BusReset */
             SN32_USB->CFG |= (mskESD_EN|mskPHY_EN);
-            SN32_USB->INSTSC = (mskBUS_RESET);
+
             _usb_reset(usbp);
         }
         else if (iwIntFlag & mskBUS_SUSPEND) {
             /* Suspend */
             SN32_USB->CFG &= ~(mskESD_EN|mskPHY_EN);
             _usb_suspend(usbp);
-            SN32_USB->INSTSC = (mskBUS_SUSPEND);
+
         }
         else if(iwIntFlag & mskBUS_RESUME) {
             /* Resume */
             SN32_USB->CFG |= (mskESD_EN|mskPHY_EN);
-            SN32_USB->INSTSC = (mskBUS_RESUME);
+
         }
         else if(iwIntFlag & mskBUS_WAKEUP) {
             /* Wakeup */
             SN32_USB->CFG |= (mskESD_EN|mskPHY_EN);
-            SN32_USB->INSTSC = (mskBUS_WAKEUP);
+
             _usb_wakeup(usbp);
         }
     }
@@ -265,27 +265,26 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
              * for send or receive and releases the buffer
              */
             _usb_isr_invoke_setup_cb(usbp, 0);
-            SN32_USB->INSTSC = (mskEP0_SETUP);
+
         }
         else if (iwIntFlag & mskEP0_IN) {
             usb_serve_endpoints(usbp, 0, true);
 
-            SN32_USB->INSTSC = (mskEP0_IN);
         }
         else if (iwIntFlag & mskEP0_OUT) {
             usb_serve_endpoints(usbp, 0, false);
-            SN32_USB->INSTSC = (mskEP0_OUT);
+
         }
         else if (iwIntFlag & (mskEP0_IN_STALL)) {
             /* EP0_IN_STALL */
             usb_lld_stall_in(usbp, 0);
-            SN32_USB->INSTSC = (mskEP0_IN_STALL);
+
         }
         else if (iwIntFlag & (mskEP0_OUT_STALL))
         {
             /* EP0_OUT_STALL */
             usb_lld_stall_out(usbp, 0);
-            SN32_USB->INSTSC = (mskEP0_OUT_STALL);
+
         }
     }
 
@@ -295,24 +294,21 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
     if ((iwIntFlag & mskUSB_SOF) && (SN32_USB->INTEN & mskUSB_SOF_IE)) {
         /* SOF */
         _usb_isr_invoke_sof_cb(usbp);
-        SN32_USB->INSTSC = (mskUSB_SOF);
+
     }
     /////////////////////////////////////////////////
     /* Device Status Interrupt (EPnACK)            */
     /////////////////////////////////////////////////
     if (iwIntFlag & (mskEP6_ACK|mskEP5_ACK|mskEP4_ACK|mskEP3_ACK|mskEP2_ACK|mskEP1_ACK)) {
-        // Determine the interrupting endpoint, direction, and clear the interrupt flag
+        // Dispatch each captured ACK once; it was cleared before any rearm.
         for(usbep_t ep = 1; ep <= USB_MAX_ENDPOINTS; ep++) {
             if (iwIntFlag & mskEPn_ACK(ep)){
                 usb_serve_endpoints(usbp, ep, (SN32_USB->CFG & mskEPn_DIR(ep)) == 0);
-                SN32_USB->INSTSC = (mskEPn_ACK(ep));
+
             }
         }
     }
-    if (iwIntFlag & (mskEP6_NAK|mskEP5_NAK|mskEP4_NAK|mskEP3_NAK|mskEP2_NAK|mskEP1_NAK)) {
-        SN32_USB->INSTSC = (mskEP6_NAK|mskEP5_NAK|mskEP4_NAK|mskEP3_NAK|mskEP2_NAK|mskEP1_NAK);
 
-    }
 
 }
 
