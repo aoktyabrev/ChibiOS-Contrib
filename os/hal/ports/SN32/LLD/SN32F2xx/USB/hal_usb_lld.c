@@ -24,6 +24,9 @@
 
 #include <string.h>
 #include "hal.h"
+#ifdef K8_RAW_USB_DIAGNOSTICS
+#include "usb_lifecycle_diag.h"
+#endif
 
 #if (HAL_USE_USB == TRUE) || defined(__DOXYGEN__)
 
@@ -212,6 +215,9 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
     iwIntFlag = SN32_USB->INSTS;
     /* PRESETUP and ERR_SETUP retain their deferred control handling. */
     SN32_USB->INSTSC = iwIntFlag & ~(mskEP0_PRESETUP | mskERR_SETUP);
+#ifdef K8_RAW_USB_DIAGNOSTICS
+    k8_usb_diag_irq(iwIntFlag, iwIntFlag & ~(mskEP0_PRESETUP | mskERR_SETUP));
+#endif
 
     if (iwIntFlag == 0) {
         //@20160902 add for EMC protection
@@ -252,6 +258,9 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
     /////////////////////////////////////////////////
     else if (iwIntFlag & mskERR_SETUP) {
         SN32_USB->INSTSC = (mskERR_SETUP);
+#ifdef K8_RAW_USB_DIAGNOSTICS
+    k8_usb_diag_clear((mskERR_SETUP));
+#endif
         usb_lld_stall_in(usbp, 0);
     }
     else if (iwIntFlag & (mskEP0_SETUP|mskEP0_IN|mskEP0_OUT|mskEP0_IN_STALL|mskEP0_OUT_STALL)) {
@@ -261,6 +270,9 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
             /* Clear receiving in the chibios state machine */
             (usbp)->receiving &= ~1;
             SN32_USB->INSTSC = (mskEP0_PRESETUP);
+#ifdef K8_RAW_USB_DIAGNOSTICS
+    k8_usb_diag_clear((mskEP0_PRESETUP));
+#endif
             /* Call SETUP function (ChibiOS core), which prepares
              * for send or receive and releases the buffer
              */
@@ -481,6 +493,9 @@ void usb_lld_stop(USBDriver *usbp) {
 void usb_lld_reset(USBDriver *usbp) {
     /* Post reset initialization.*/
     SN32_USB->INSTSC = (0xFFFFFFFF);
+#ifdef K8_RAW_USB_DIAGNOSTICS
+    k8_usb_diag_clear((0xFFFFFFFF));
+#endif
 
     /* Set the address to zero during enumeration.*/
     usbp->address = 0;
