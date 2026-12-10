@@ -703,9 +703,10 @@ void usb_lld_start_in(USBDriver *usbp, usbep_t ep)
         n = (size_t)usbp->epc[ep]->in_maxsize;
 
     isp->txlast = n;
-    osalSysLockFromISR();
+    /* Preserve the I-class caller's interrupt mask across the FIFO write. */
+    syssts_t sts = osalSysGetStatusAndLockX();
     sn32_usb_write_fifo(ep, isp->txbuf, n, false);
-    osalSysUnlockFromISR();
+    osalSysRestoreStatusX(sts);
 
     EPCTL_SET_STAT_ACK(ep, n);
 
